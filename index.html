@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enhanced Cross-Chain Investigation Tool (Concurrent)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/web3/1.7.3/web3.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/vis/4.21.0/vis.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/idb-keyval@6/dist/umd.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/vis/4.21.0/vis.min.css" rel="stylesheet" type="text/css" />
+    <style>
+        /* Custom Styles */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #111827; /* gray-900 */
+            color: #d1d5db; /* gray-300 */
+        }
+        .chain-config-card, .filter-card, .analytics-card {
+            background-color: #1f2937; /* gray-800 */
+            border: 1px solid #374151; /* gray-700 */
+        }
+        .btn {
+            transition: all 0.2s ease-in-out;
+        }
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.7);
+        }
+        #visualization {
+            height: calc(100vh - 250px);
+            background-color: #1f2937;
+            border-radius: 0.5rem;
+            border: 1px solid #374151;
+        }
+        .vis-tooltip {
+            position: absolute;
+            background-color: #374151;
+            color: #e5e7eb;
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #4b5563;
+            font-size: 14px;
+            z-index: 100;
+            pointer-events: none;
+            white-space: pre-wrap;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+        }
+        /* Scrollbar styling */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1f2937; }
+        ::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+        /* Custom color picker style */
+        input[type="color"] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 40px;
+            border: none;
+            cursor: pointer;
+            background: none;
+        }
+        input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+        input[type="color"]::-webkit-color-swatch { border-radius: 0.5rem; border: 1px solid #4b5563; }
+        .highlight {
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(255, 82, 82, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(255, 82, 82, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 82, 82, 0); }
+        }
+    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="p-4 lg:p-6">
+    <div class="max-w-screen-2xl mx-auto">
+
+        <!-- Header & Project Management -->
+        <header class="flex flex-wrap items-center justify-between gap-4 mb-4">
+            <h1 class="text-2xl lg:text-3xl font-bold text-white">Enhanced Cross-Chain Investigation Tool (Concurrent)</h1>
+            <div class="flex flex-wrap items-center gap-2">
+                <button id="newProjectBtn" class="btn bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg">New Project</button>
+                <button id="saveProjectBtn" class="btn bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg">Save Project</button>
+                <select id="loadProjectDropdown" class="bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5">
+                    <option selected>Load Project...</option>
+                </select>
+                <button id="deleteProjectBtn" class="btn bg-red-700 hover:bg-red-800 text-white font-semibold py-2 px-4 rounded-lg">Delete</button>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Left Panel: Configuration & Controls -->
+            <div class="lg:col-span-1 flex flex-col gap-4">
+                <div id="chain-configs-container" class="space-y-4 max-h-[40vh] overflow-y-auto pr-2">
+                    <!-- Chain config cards will be injected here -->
+                </div>
+                <button id="add-chain-btn" class="btn w-full bg-gray-700 hover:bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg">+ Add Another Chain</button>
+                
+                <!-- Addresses of Interest Panel -->
+                <div class="filter-card p-4 rounded-lg space-y-2">
+                    <h3 class="font-bold text-white">Addresses of Interest (Anchors)</h3>
+                    <div id="interest-addresses-container" class="space-y-2 max-h-[15vh] overflow-y-auto pr-2">
+                        <!-- Addresses will be injected here -->
+                    </div>
+                    <div class="flex gap-2">
+                        <input type="text" id="add-interest-address-label" class="w-2/5 bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2" placeholder="Label (e.g., Uniswap)">
+                        <input type="text" id="add-interest-address-input" class="w-3/5 bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2" placeholder="0x...">
+                        <button id="add-interest-address-btn" class="btn bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-3 rounded-lg">Add</button>
+                    </div>
+                </div>
+
+                <!-- Filter & Analytics Panel -->
+                <div class="filter-card p-4 rounded-lg space-y-4">
+                    <h3 class="font-bold text-white">Graph Filters & Analytics</h3>
+                    <div>
+                        <label for="min-volume-input" class="block text-sm font-medium text-gray-400">Min. Transaction Volume (Native Token)</label>
+                        <input type="number" id="min-volume-input" class="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2 mt-1" placeholder="e.g., 10">
+                    </div>
+                     <div>
+                        <label for="max-tx-input" class="block text-sm font-medium text-gray-400">Hide Wallets With Tx Count <=</label>
+                        <input type="number" id="max-tx-input" class="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2 mt-1" placeholder="e.g., 1">
+                    </div>
+                     <div class="flex items-center pt-2 space-x-4">
+                        <div class="flex items-center">
+                            <input id="volume-sizing-checkbox" type="checkbox" class="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-600" checked>
+                            <label for="volume-sizing-checkbox" class="ml-2 text-sm font-medium text-gray-300">Volume Sizing</label>
+                        </div>
+                         <div class="flex items-center">
+                            <input id="hide-empty-checkbox" type="checkbox" class="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-600">
+                            <label for="hide-empty-checkbox" class="ml-2 text-sm font-medium text-gray-300">Hide Empty Wallets</label>
+                        </div>
+                    </div>
+                    <button id="apply-filters-btn" class="btn w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg">Apply Filters</button>
+                    
+                    <div class="pt-4 border-t border-gray-600">
+                        <h4 class="font-bold text-white">Intelligence</h4>
+                        <button id="find-gas-funders-btn" class="btn w-full mt-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2 px-4 rounded-lg">Find Common Gas Funders</button>
+                    </div>
+                </div>
+                
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <button id="generate-btn" class="btn flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg text-lg">Fetch Transactions</button>
+                    <button id="stop-btn" class="btn hidden flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-4 rounded-lg text-lg">🛑 Stop Process</button>
+                </div>
+            </div>
+
+            <!-- Right Panel: Visualization & Logging -->
+            <div class="lg:col-span-2 flex flex-col gap-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xl font-bold text-white">Graph Visualization</h2>
+                    <div class="flex items-center gap-2">
+                         <button id="layout-toggle-btn" class="btn bg-gray-700 hover:bg-gray-600 text-white font-semibold py-2 px-3 rounded-lg">Lock Layout</button>
+                         <div class="flex">
+                            <select id="export-multiplier" class="bg-gray-700 border border-gray-600 text-white text-sm rounded-l-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5">
+                                <option value="1">1x</option>
+                                <option value="2" selected>2x</option>
+                                <option value="4">4x</option>
+                            </select>
+                            <button id="export-png-btn" class="btn bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2 px-4 rounded-r-lg">Export PNG</button>
+                         </div>
+                    </div>
+                </div>
+                <div id="visualization"></div>
+                <div class="bg-gray-800 p-4 rounded-lg h-48 overflow-y-auto">
+                    <h3 class="font-semibold text-white mb-2">Live Log</h3>
+                    <div id="log-panel" class="text-sm text-gray-400 font-mono space-y-1"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tagging & Color Modal -->
+    <div id="tag-modal" class="fixed inset-0 z-50 items-center justify-center hidden modal-backdrop">
+        <div class="bg-gray-800 rounded-lg shadow-xl p-6 w-full max-w-md space-y-4">
+            <h3 class="text-xl font-bold text-white">Edit Node</h3>
+            <p id="tag-modal-address" class="text-sm text-gray-400 break-all"></p>
+            <div>
+                <label class="text-sm font-medium text-gray-400">Live Balance</label>
+                <p id="modal-current-balance" class="text-lg font-bold text-white bg-gray-900 p-2 rounded-lg mt-1">Loading...</p>
+            </div>
+            <div>
+                <label class="text-sm font-medium text-gray-400">Tag</label>
+                <input type="text" id="tag-input" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg p-2 mt-1" placeholder="e.g., Scammer's Hot Wallet">
+            </div>
+             <div>
+                <label class="text-sm font-medium text-gray-400">Custom Color</label>
+                <input type="color" id="color-input" class="w-full rounded-lg mt-1" value="#6366f1">
+            </div>
+            <div class="flex justify-end gap-2">
+                <button id="tag-cancel-btn" class="btn bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-lg">Cancel</button>
+                <button id="tag-save-btn" class="btn bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- CONFIGURATION & CONSTANTS ---
+            const CHAIN_CONFIG = {
+                "Sei": { rpc: "https://evm-rpc.sei-apis.com", batchSize: 1000, symbol: "SEI", explorer: "https://seiscan.app/evm/tx/" },
+                "Ethereum": { rpc: "https://rpc.ankr.com/eth", batchSize: 2000, symbol: "ETH", explorer: "https://etherscan.io/tx/" },
+                "BSC": { rpc: "https://bsc-dataseed.binance.org/", batchSize: 5000, symbol: "BNB", explorer: "https://bscscan.com/tx/" },
+                "Polygon": { rpc: "https://polygon-rpc.com", batchSize: 5000, symbol: "MATIC", explorer: "https://polygonscan.com/tx/" },
+                "Arbitrum One": { rpc: "https://arb1.arbitrum.io/rpc", batchSize: 2000, symbol: "ETH", explorer: "https://arbiscan.io/tx/" },
+                "Optimism": { rpc: "https://mainnet.optimism.io", batchSize: 2000, symbol: "ETH", explorer: "https://optimistic.etherscan.io/tx/" },
+                "Avalanche": { rpc: "https://api.avax.network/ext/bc/C/rpc", batchSize: 2048, symbol: "AVAX", explorer: "https://snowtrace.io/tx/" },
+                "Fantom": { rpc: "https://rpc.ftm.tools", batchSize: 2000, symbol: "FTM", explorer: "https://ftmscan.com/tx/" },
+                "Cronos": { rpc: "https://evm.cronos.org", batchSize: 2000, symbol: "CRO", explorer: "https://cronoscan.com/tx/" },
+                "Gnosis": { rpc: "https://rpc.gnosischain.com", batchSize: 2000, symbol: "xDAI", explorer: "https://gnosisscan.io/tx/" },
+                "Moonbeam": { rpc: "https://rpc.api.moonbeam.network", batchSize: 2000, symbol: "GLMR", explorer: "https://moonscan.io/tx/" },
+                "Moonriver": { rpc: "https://rpc.api.moonriver.moonbeam.network", batchSize: 2000, symbol: "MOVR", explorer: "https://moonriver.moonscan.io/tx/" },
+                "Celo": { rpc: "https://forno.celo.org", batchSize: 2000, symbol: "CELO", explorer: "https://celoscan.io/tx/" },
+                "Klaytn": { rpc: "https://public-node-api.klaytnapi.com/v1/cypress", batchSize: 2000, symbol: "KLAY", explorer: "https://scope.klaytn.com/tx/" },
+                "Aurora": { rpc: "https://mainnet.aurora.dev", batchSize: 2000, symbol: "ETH", explorer: "https://aurorascan.dev/tx/" },
+                "Base": { rpc: "https://mainnet.base.org", batchSize: 5000, symbol: "ETH", explorer: "https://basescan.org/tx/" },
+                "Linea": { rpc: "https://rpc.linea.build", batchSize: 2000, symbol: "ETH", explorer: "https://lineascan.build/tx/" },
+                "Mantle": { rpc: "https://rpc.mantle.xyz", batchSize: 2000, symbol: "MNT", explorer: "https://explorer.mantle.xyz/tx/" },
+                "Metis": { rpc: "https://andromeda.metis.io/?owner=1088", batchSize: 2000, symbol: "METIS", explorer: "https://andromeda-explorer.metis.io/tx/" },
+                "zkSync Era": { rpc: "https://mainnet.era.zksync.io", batchSize: 2000, symbol: "ETH", explorer: "https://explorer.zksync.io/tx/" },
+            };
+            const WORKER_COUNT = navigator.hardwareConcurrency || 4;
+            
+            // --- STATE MANAGEMENT ---
+            let state = {
+                projectName: null, chainConfigs: [], transactions: [], walletTags: {}, nodeStyles: {}, nodePositions: {},
+                addressesOfInterest: [],
+                filters: { minVolume: '', maxTx: '', hideEmpty: false },
+                settings: { strokeWidth: 1, volumeSizing: true }, stopFlag: false,
+            };
+            let network = null;
+            let allNodes = new vis.DataSet(); let allEdges = new vis.DataSet();
+            let viewNodes = new vis.DataSet(); let viewEdges = new vis.DataSet();
+
+            // --- DOM ELEMENTS ---
+            const dom = {
+                chainConfigsContainer: document.getElementById('chain-configs-container'),
+                addChainBtn: document.getElementById('add-chain-btn'),
+                generateBtn: document.getElementById('generate-btn'),
+                stopBtn: document.getElementById('stop-btn'),
+                logPanel: document.getElementById('log-panel'),
+                visualizationContainer: document.getElementById('visualization'),
+                newProjectBtn: document.getElementById('newProjectBtn'),
+                saveProjectBtn: document.getElementById('saveProjectBtn'),
+                loadProjectDropdown: document.getElementById('loadProjectDropdown'),
+                deleteProjectBtn: document.getElementById('deleteProjectBtn'),
+                layoutToggleBtn: document.getElementById('layout-toggle-btn'),
+                exportPngBtn: document.getElementById('export-png-btn'),
+                tagModal: document.getElementById('tag-modal'),
+                tagModalAddress: document.getElementById('tag-modal-address'),
+                tagInput: document.getElementById('tag-input'),
+                colorInput: document.getElementById('color-input'),
+                tagSaveBtn: document.getElementById('tag-save-btn'),
+                tagCancelBtn: document.getElementById('tag-cancel-btn'),
+                minVolumeInput: document.getElementById('min-volume-input'),
+                maxTxInput: document.getElementById('max-tx-input'),
+                applyFiltersBtn: document.getElementById('apply-filters-btn'),
+                volumeSizingCheckbox: document.getElementById('volume-sizing-checkbox'),
+                hideEmptyCheckbox: document.getElementById('hide-empty-checkbox'),
+                interestAddressesContainer: document.getElementById('interest-addresses-container'),
+                addInterestAddressBtn: document.getElementById('add-interest-address-btn'),
+                addInterestAddressLabel: document.getElementById('add-interest-address-label'),
+                addInterestAddressInput: document.getElementById('add-interest-address-input'),
+                modalCurrentBalance: document.getElementById('modal-current-balance'),
+                findGasFundersBtn: document.getElementById('find-gas-funders-btn'),
+            };
+
+            // --- UTILITIES ---
+            const log = (message, type = 'info') => {
+                const colors = { info: 'text-gray-400', success: 'text-green-400', error: 'text-red-400', warn: 'text-yellow-400', highlight: 'text-teal-300 font-bold' };
+                const logEntry = document.createElement('div');
+                logEntry.className = colors[type];
+                logEntry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+                dom.logPanel.appendChild(logEntry);
+                dom.logPanel.scrollTop = dom.logPanel.scrollHeight;
+            };
+            const jsonReplacer = (key, value) => typeof value === 'bigint' ? value.toString() : value;
+
+            // --- UI & STATE ---
+            const createChainConfigCard = (id, config = {}) => {
+                const card = document.createElement('div');
+                card.className = 'chain-config-card p-4 rounded-lg space-y-3';
+                card.dataset.id = id;
+                const chainOptions = Object.keys(CHAIN_CONFIG).map(name => `<option value="${name}" ${config.name === name ? 'selected' : ''}>${name}</option>`).join('');
+                card.innerHTML = `
+                    <div class="flex justify-between items-center">
+                        <h4 class="font-bold text-white">Chain Configuration</h4>
+                        <button class="remove-chain-btn text-red-500 hover:text-red-400 font-bold text-xl">&times;</button>
+                    </div>
+                    <div><label class="text-sm font-medium text-gray-400">Blockchain</label><select class="chain-selector w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2 mt-1"><option value="">Select a chain...</option>${chainOptions}</select></div>
+                    <div><label class="text-sm font-medium text-gray-400">RPC URL</label><input type="text" class="rpc-url-input w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2 mt-1" placeholder="https://..." value="${config.rpc || ''}"></div>
+                    <div>
+                        <label class="text-sm font-medium text-gray-400">API Key (Optional)</label>
+                        <input type="password" class="api-key-input w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2 mt-1" placeholder="Your API Key" value="${config.apiKey || ''}">
+                    </div>
+                    <div>
+                        <label class="text-sm font-medium text-gray-400">Address to Investigate</label>
+                        <input type="text" class="root-address-input w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2 mt-1" placeholder="0x... scammer address" value="${config.rootAddress || ''}">
+                    </div>
+                     <div>
+                        <label class="text-sm font-medium text-gray-400">Token Contract (Optional)</label>
+                        <input type="text" class="token-address-input w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2 mt-1" placeholder="0x... token address" value="${config.tokenAddress || ''}">
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        <div class="flex items-center">
+                            <input id="fetch-native-${id}" type="checkbox" class="fetch-native-checkbox w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-600" ${config.fetchNative !== false ? 'checked' : ''}>
+                            <label for="fetch-native-${id}" class="ml-2 text-sm font-medium text-gray-300">Native Txs</label>
+                        </div>
+                        <div class="flex items-center">
+                            <input id="fetch-token-${id}" type="checkbox" class="fetch-token-checkbox w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:ring-blue-600" ${config.fetchToken ? 'checked' : ''}>
+                            <label for="fetch-token-${id}" class="ml-2 text-sm font-medium text-gray-300">Token Txs</label>
+                        </div>
+                    </div>
+                    <div><label class="text-sm font-medium text-gray-400">Block Range</label><div class="flex gap-2 mt-1"><input type="number" class="start-block-input w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2" placeholder="Start Block" value="${config.startBlock || ''}"><input type="number" class="end-block-input w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg p-2" placeholder="End Block" value="${config.endBlock || ''}"><button class="latest-block-btn btn bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-3 rounded-lg">Latest</button></div></div>
+                    <div class="text-xs text-gray-500 last-scanned-block-info" data-last-scanned="${config.lastScannedBlock || ''}">${config.lastScannedBlock ? `Last scanned: ${config.lastScannedBlock}` : ''}</div>`;
+                dom.chainConfigsContainer.appendChild(card);
+            };
+            const addChain = (config) => { const id = Date.now(); state.chainConfigs.push({ id, ...config }); createChainConfigCard(id, config); };
+            const removeChain = (id) => { state.chainConfigs = state.chainConfigs.filter(c => c.id !== id); document.querySelector(`.chain-config-card[data-id='${id}']`).remove(); };
+            
+            const createInterestAddressUI = (address, label) => {
+                const lowerAddress = address.toLowerCase();
+                if (state.addressesOfInterest.some(a => a.address === lowerAddress)) return;
+                const div = document.createElement('div');
+                div.className = 'flex items-center gap-2 text-sm';
+                div.dataset.address = lowerAddress;
+                div.innerHTML = `<span class="font-mono text-gray-400 flex-grow p-2 bg-gray-900 rounded-md">${label || 'Custom'}: ${lowerAddress.slice(0,10)}...</span><button class="remove-interest-address-btn text-red-500 hover:text-red-400 font-bold text-xl">&times;</button>`;
+                dom.interestAddressesContainer.appendChild(div);
+                state.addressesOfInterest.push({ address: lowerAddress, label: label || 'Custom' });
+            };
+
+            const updateStateFromUI = () => {
+                // Chains
+                state.chainConfigs = Array.from(document.querySelectorAll('.chain-config-card')).map(card => {
+                    const id = Number(card.dataset.id);
+                    const existingConfig = state.chainConfigs.find(c => c.id === id) || {};
+                    const chainName = card.querySelector('.chain-selector').value;
+                    return {
+                        id, name: chainName, rpc: card.querySelector('.rpc-url-input').value,
+                        apiKey: card.querySelector('.api-key-input').value,
+                        rootAddress: card.querySelector('.root-address-input').value.toLowerCase(),
+                        tokenAddress: card.querySelector('.token-address-input').value.toLowerCase(),
+                        fetchNative: card.querySelector('.fetch-native-checkbox').checked,
+                        fetchToken: card.querySelector('.fetch-token-checkbox').checked,
+                        startBlock: card.querySelector('.start-block-input').value, endBlock: card.querySelector('.end-block-input').value,
+                        lastScannedBlock: existingConfig.lastScannedBlock,
+                        batchSize: CHAIN_CONFIG[chainName]?.batchSize || 2000,
+                        symbol: CHAIN_CONFIG[chainName]?.symbol || 'UNK',
+                        explorer: CHAIN_CONFIG[chainName]?.explorer || '',
+                    };
+                });
+                // Filters
+                state.filters.minVolume = dom.minVolumeInput.value;
+                state.filters.maxTx = dom.maxTxInput.value;
+                state.settings.volumeSizing = dom.volumeSizingCheckbox.checked;
+                state.filters.hideEmpty = dom.hideEmptyCheckbox.checked;
+            };
+
+            // --- PROJECT MANAGEMENT ---
+            const saveProject = () => {
+                updateStateFromUI();
+                if (network) state.nodePositions = network.getPositions();
+                if (!state.projectName) { state.projectName = prompt("Enter a name for this project:"); if (!state.projectName) { log("Save cancelled.", "warn"); return; } }
+                try {
+                    const serializedState = JSON.stringify(state, jsonReplacer);
+                    localStorage.setItem(`enhancedViz-${state.projectName}`, serializedState);
+                    log(`Project "${state.projectName}" saved successfully.`, 'success');
+                    updateProjectList();
+                } catch (e) { log(`Error saving project. LocalStorage might be full. ${e.message}`, 'error'); }
+            };
+            const loadProject = (projectName) => {
+                const savedStateJSON = localStorage.getItem(`enhancedViz-${projectName}`);
+                if (savedStateJSON) {
+                    clearState(false);
+                    state = JSON.parse(savedStateJSON);
+                    log(`Project "${state.projectName}" loaded.`, 'success');
+                    dom.chainConfigsContainer.innerHTML = '';
+                    state.chainConfigs.forEach(config => createChainConfigCard(config.id, config));
+                    dom.interestAddressesContainer.innerHTML = '';
+                    (state.addressesOfInterest || []).forEach(addr => createInterestAddressUI(addr.address, addr.label));
+                    dom.minVolumeInput.value = state.filters.minVolume || '';
+                    dom.maxTxInput.value = state.filters.maxTx || '';
+                    dom.volumeSizingCheckbox.checked = state.settings.volumeSizing;
+                    dom.hideEmptyCheckbox.checked = state.filters.hideEmpty;
+                    if (state.transactions && state.transactions.length > 0) {
+                        processTransactions(state.transactions); applyFiltersAndRender();
+                        if (network && state.nodePositions) {
+                            setTimeout(() => {
+                                Object.keys(state.nodePositions).forEach(nodeId => { if(viewNodes.get(nodeId)) network.moveNode(nodeId, state.nodePositions[nodeId].x, state.nodePositions[nodeId].y); });
+                                network.fit(); network.stopSimulation(); dom.layoutToggleBtn.textContent = "Unlock Layout";
+                            }, 500);
+                        }
+                    }
+                    dom.generateBtn.textContent = 'Fetch New Transactions';
+                } else { log(`Could not find project "${projectName}".`, 'error'); }
+            };
+            const deleteProject = () => {
+                const selectedProject = dom.loadProjectDropdown.value;
+                if (selectedProject && selectedProject !== "Load Project...") {
+                    if (confirm(`Are you sure you want to delete project "${selectedProject}"? This action cannot be undone.`)) {
+                        localStorage.removeItem(`enhancedViz-${selectedProject}`);
+                        log(`Project "${selectedProject}" deleted.`, 'success');
+                        if (state.projectName === selectedProject) clearState();
+                        updateProjectList();
+                    }
+                } else { log("No project selected to delete.", "warn"); }
+            };
+            const clearState = (resetProjectName = true) => {
+                if (resetProjectName) state.projectName = null;
+                state = {
+                    projectName: state.projectName, chainConfigs: [], transactions: [], walletTags: {}, nodeStyles: {}, nodePositions: {},
+                    addressesOfInterest: [], filters: { minVolume: '', maxTx: '', hideEmpty: false },
+                    settings: { strokeWidth: 1, volumeSizing: true }, stopFlag: false,
+                };
+                dom.chainConfigsContainer.innerHTML = ''; dom.interestAddressesContainer.innerHTML = ''; dom.logPanel.innerHTML = '';
+                allNodes.clear(); allEdges.clear(); viewNodes.clear(); viewEdges.clear();
+                dom.minVolumeInput.value = ''; dom.maxTxInput.value = '';
+                dom.volumeSizingCheckbox.checked = true; dom.hideEmptyCheckbox.checked = false;
+                if (network) { network.destroy(); network = null; }
+                dom.generateBtn.textContent = 'Fetch Transactions';
+                addChain();
+            };
+            const updateProjectList = () => {
+                const projects = Object.keys(localStorage).filter(key => key.startsWith('enhancedViz-')).map(key => key.replace('enhancedViz-', ''));
+                dom.loadProjectDropdown.innerHTML = '<option selected>Load Project...</option>';
+                projects.forEach(p => { const option = document.createElement('option'); option.value = p; option.textContent = p; dom.loadProjectDropdown.appendChild(option); });
+            };
+
+            // --- DATABASE / CACHING ---
+            const getCacheKey = (config) => `${config.name}-${config.rootAddress}`;
+            async function getCachedTransactions(config) {
+                const key = getCacheKey(config);
+                const data = await idbKeyval.get(key);
+                return data || { transactions: [], lastBlock: 0 };
+            }
+            async function cacheTransactions(config, transactions, lastBlock) {
+                const key = getCacheKey(config);
+                await idbKeyval.set(key, { transactions, lastBlock });
+            }
+
+            // --- CONCURRENT FETCHING LOGIC ---
+            async function createAndRunWorkers(config, taskGenerator, taskExecutor) {
+                const taskQueue = [...taskGenerator(config)];
+                const totalTasks = taskQueue.length;
+                if (totalTasks === 0) return [];
+                const results = [];
+                let processedCount = 0;
+                
+                const worker = async (workerId) => {
+                    while (taskQueue.length > 0) {
+                        if (state.stopFlag) {
+                            log(`[${config.name}] Worker ${workerId} stopping.`, 'warn');
+                            break;
+                        }
+                        const task = taskQueue.shift();
+                        if (!task) continue;
+
+                        try {
+                            const taskResults = await taskExecutor(config, task.from, task.to);
+                            if (taskResults.length > 0) {
+                                results.push(...taskResults);
+                            }
+                            processedCount++;
+                            if (totalTasks > 0) {
+                                log(`[${config.name}] Worker ${workerId} finished batch ${task.from}-${task.to}. Progress: ${processedCount}/${totalTasks}`, 'info');
+                            }
+                        } catch (err) {
+                            const errorMessage = err.message.toLowerCase();
+                            if (errorMessage.includes("rate-limited")) {
+                                log(`[${config.name}] Worker ${workerId} failed: RATE LIMITED. Add your API key or slow down requests.`, 'error');
+                                taskQueue.push(task); // Re-queue and try again later
+                                await new Promise(resolve => setTimeout(resolve, 5000)); // Wait 5s before retrying
+                            } else if (errorMessage.includes("height is not available") || errorMessage.includes("missing trie node") || errorMessage.includes("state pruned")) {
+                                log(`[${config.name}] Worker ${workerId} failed on batch ${task.from}-${task.to}. ERROR: The RPC node does not have data for this old block (pruned). Please use a smaller, more recent block range or an archive node.`, 'error');
+                                processedCount++;
+                            } else {
+                                log(`[${config.name}] Worker ${workerId} failed on batch ${task.from}-${task.to}: ${err.message}. Retrying...`, 'error');
+                                taskQueue.push(task);
+                            }
+                        }
+                    }
+                };
+
+                const workerPromises = [];
+                for (let i = 0; i < WORKER_COUNT; i++) {
+                    workerPromises.push(worker(i + 1));
+                }
+
+                await Promise.all(workerPromises);
+                return results;
+            }
+
+            // --- CORE FETCHING LOGIC ---
+            async function handleGeneration() {
+                updateStateFromUI();
+                state.stopFlag = false; dom.generateBtn.classList.add('hidden'); dom.stopBtn.classList.remove('hidden');
+                log(`Starting data fetch...`, 'info');
+                
+                const fetchPromises = state.chainConfigs.map(config => fetchChainData(config));
+
+                try {
+                    const results = await Promise.all(fetchPromises);
+                    state.transactions = results.flat();
+                    if (state.stopFlag) log('Process was stopped by user. Partial data may be shown.', 'warn');
+                    else log(`All chains processed. Total transactions in memory: ${state.transactions.length}.`, 'success');
+                    
+                    processTransactions(state.transactions);
+                    applyFiltersAndRender();
+                } catch (error) { log(`An error occurred during the main fetch process: ${error.message}`, 'error');
+                } finally { dom.generateBtn.classList.remove('hidden'); dom.stopBtn.classList.add('hidden'); }
+            }
+
+            async function fetchChainData(config) {
+                const { name, rpc, rootAddress, startBlock, endBlock, fetchNative, fetchToken, tokenAddress } = config;
+                if (!rpc || !rootAddress || !startBlock || !endBlock) { log(`[${name}] Skipping: Incomplete configuration.`, 'warn'); return []; }
+                
+                const { transactions: cachedTxs, lastBlock: cachedLastBlock } = await getCachedTransactions(config);
+                log(`[${name}] Found ${cachedTxs.length} transactions in local cache, up to block ${cachedLastBlock}.`, 'highlight');
+
+                // Adjust start block to fetch only new data
+                const newStartBlock = cachedLastBlock > 0 ? cachedLastBlock + 1 : parseInt(startBlock, 10);
+                config.startBlock = newStartBlock; // Update config for task generators
+
+                if (newStartBlock > parseInt(endBlock, 10)) {
+                    log(`[${name}] All data is up to date. Loading from cache.`, 'success');
+                    return cachedTxs;
+                }
+
+                log(`[${name}] Fetching new data from block ${newStartBlock} to ${endBlock}.`, 'info');
+
+                let newTxs = [];
+                if (fetchNative) {
+                    log(`[${name}] Fetching native transactions for ${rootAddress} using ${WORKER_COUNT} workers...`, 'highlight');
+                    newTxs.push(...await fetchNativeTransactions(config));
+                }
+                if (fetchToken) {
+                    if (!tokenAddress) {
+                        log(`[${name}] Skipping token txs: No token contract address provided.`, 'warn');
+                    } else {
+                        log(`[${name}] Fetching token transactions for ${tokenAddress} using ${WORKER_COUNT} workers...`, 'highlight');
+                        newTxs.push(...await fetchTokenTransactions(config));
+                    }
+                }
+                
+                const combinedTxs = [...cachedTxs, ...newTxs];
+                await cacheTransactions(config, combinedTxs, parseInt(endBlock, 10));
+                log(`[${name}] Saved ${combinedTxs.length} total transactions to local cache.`, 'success');
+
+                return combinedTxs;
+            }
+
+            const getRpcWithKey = (cfg) => {
+                if (cfg.apiKey) {
+                    // Simple append, works for many providers like Ankr, Infura, Alchemy
+                    return `${cfg.rpc}/${cfg.apiKey}`;
+                }
+                return cfg.rpc;
+            }
+
+            // NATIVE TX FETCHER
+            async function fetchNativeTransactions(config) {
+                const taskGenerator = (cfg) => {
+                    const tasks = [];
+                    const chunkSize = 100; 
+                    for (let from = parseInt(cfg.startBlock, 10); from <= parseInt(cfg.endBlock, 10); from += chunkSize) {
+                        const to = Math.min(from + chunkSize - 1, parseInt(cfg.endBlock, 10));
+                        tasks.push({ from, to });
+                    }
+                    return tasks;
+                };
+
+                const taskExecutor = async (cfg, from, to) => {
+                    const web3 = new Web3(getRpcWithKey(cfg));
+                    const txs = [];
+                    for (let i = from; i <= to; i++) {
+                        if (state.stopFlag) break;
+                        const block = await web3.eth.getBlock(i, true);
+                        if (block && block.transactions) {
+                            for (const tx of block.transactions) {
+                                const fromAddr = tx.from ? tx.from.toLowerCase() : null;
+                                const toAddr = tx.to ? tx.to.toLowerCase() : null;
+                                if (fromAddr && toAddr && (fromAddr === cfg.rootAddress || toAddr === cfg.rootAddress)) {
+                                    txs.push({
+                                        hash: tx.hash, from: fromAddr, to: toAddr,
+                                        value: web3.utils.fromWei(tx.value, 'ether'), blockNumber: tx.blockNumber,
+                                        chainName: cfg.name, symbol: cfg.symbol, type: 'native'
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    return txs;
+                };
+
+                return createAndRunWorkers(config, taskGenerator, taskExecutor);
+            }
+
+            // TOKEN TX FETCHER
+            async function fetchTokenTransactions(config) {
+                const taskGenerator = (cfg) => {
+                    const tasks = [];
+                    const batchSize = cfg.batchSize || 2000;
+                    for (let from = parseInt(cfg.startBlock, 10); from <= parseInt(cfg.endBlock, 10); from += batchSize) {
+                        const to = Math.min(from + batchSize - 1, parseInt(cfg.endBlock, 10));
+                        tasks.push({ from, to });
+                    }
+                    return tasks;
+                };
+
+                const taskExecutor = async (cfg, from, to) => {
+                    const web3 = new Web3(getRpcWithKey(cfg));
+                    const minABI = [ { "anonymous": false, "inputs": [ { "indexed": true, "name": "from", "type": "address" }, { "indexed": true, "name": "to", "type": "address" }, { "indexed": false, "name": "value", "type": "uint256" } ], "name": "Transfer", "type": "event" } ];
+                    const contract = new web3.eth.Contract(minABI, cfg.tokenAddress);
+                    
+                    const events = await contract.getPastEvents('Transfer', {
+                        filter: { $or: [{ from: cfg.rootAddress }, { to: cfg.rootAddress }] },
+                        fromBlock: from, toBlock: to
+                    });
+
+                    return events.map(e => ({
+                        hash: e.transactionHash, from: e.returnValues.from.toLowerCase(), to: e.returnValues.to.toLowerCase(),
+                        value: web3.utils.fromWei(e.returnValues.value, 'ether'), // Assumes 18 decimals
+                        blockNumber: e.blockNumber, chainName: cfg.name, symbol: 'TOKEN', type: 'token'
+                    }));
+                };
+                
+                return createAndRunWorkers(config, taskGenerator, taskExecutor);
+            }
+
+
+            // --- VISUALIZATION & FILTERING ---
+            function processTransactions(transactions) {
+                log(`Processing ${transactions.length} total transactions for master dataset...`);
+                const walletData = {}; const edgeData = {};
+                transactions.forEach(tx => {
+                    const value = parseFloat(tx.value) || 0;
+                    if (!tx.from || !tx.to) return; // Skip malformed tx
+                    [tx.from, tx.to].forEach(addr => {
+                        if (!walletData[addr]) walletData[addr] = { in: 0, out: 0, volume: 0, txCount: 0, firstSeen: tx.blockNumber, lastSeen: tx.blockNumber };
+                        walletData[addr].txCount++;
+                        walletData[addr].firstSeen = Math.min(walletData[addr].firstSeen, tx.blockNumber);
+                        walletData[addr].lastSeen = Math.max(walletData[addr].lastSeen, tx.blockNumber);
+                    });
+                    walletData[tx.from].out += value; walletData[tx.from].volume += value;
+                    walletData[tx.to].in += value; walletData[tx.to].volume += value;
+                    const edgeKey = `${tx.from}-${tx.to}-${tx.chainName}`;
+                    if (!edgeData[edgeKey]) edgeData[edgeKey] = { amount: 0, chain: tx.chainName, txs: [] };
+                    edgeData[edgeKey].amount += value;
+                    edgeData[edgeKey].txs.push(tx.hash);
+                });
+
+                const newNodes = Object.keys(walletData).map(address => ({ id: address, ...walletData[address] }));
+                const newEdges = Object.entries(edgeData).map(([key, data]) => {
+                    const [from, to, chain] = key.split('-');
+                    return { 
+                        id: key, from, to, 
+                        title: `Chain: ${chain}<br>Total: ${data.amount.toFixed(4)}<br>TXs: ${data.txs.length}`,
+                        value: data.amount
+                    };
+                });
+                allNodes.clear(); allEdges.clear();
+                allNodes.add(newNodes); allEdges.add(newEdges);
+                log(`Master dataset created: ${allNodes.length} nodes, ${allEdges.length} edges.`, 'success');
+            }
+
+            function applyFiltersAndRender() {
+                if (allNodes.length === 0) { log("No data to filter.", "warn"); return; }
+                log("Applying filters and updating view...", "info");
+                updateStateFromUI();
+
+                const minVolume = parseFloat(state.filters.minVolume) || 0;
+                const maxTx = parseInt(state.filters.maxTx, 10) || 0;
+                const hideEmpty = state.filters.hideEmpty;
+                const interestAddresses = new Set(state.addressesOfInterest.map(a => a.address));
+                const rootAddresses = new Set(state.chainConfigs.map(c => c.rootAddress).filter(Boolean));
+
+                const visibleNodes = allNodes.get({
+                    filter: node => {
+                        const isRoot = rootAddresses.has(node.id);
+                        const isInterest = interestAddresses.has(node.id);
+                        if (isRoot || isInterest) return true;
+
+                        const passesMinVolume = node.volume >= minVolume;
+                        const passesMaxTx = maxTx > 0 ? node.txCount > maxTx : true;
+                        const passesHideEmpty = hideEmpty ? Math.abs(node.in - node.out) > 0.0001 : true;
+                        
+                        return passesMinVolume && passesMaxTx && passesHideEmpty;
+                    }
+                });
+
+                const visibleNodeIds = new Set(visibleNodes.map(n => n.id));
+                const visibleEdges = allEdges.get({ filter: edge => visibleNodeIds.has(edge.from) && visibleNodeIds.has(edge.to) });
+
+                const maxVolume = visibleNodes.reduce((max, w) => (w.volume > max ? w.volume : max), 0);
+                const finalNodes = visibleNodes.map(node => {
+                    const size = state.settings.volumeSizing ? (10 + (maxVolume > 0 ? (node.volume / maxVolume) * 40 : 0)) : 15;
+                    const isInterest = interestAddresses.has(node.id);
+                    const isRoot = rootAddresses.has(node.id);
+                    const isEmpty = Math.abs(node.in - node.out) < 0.0001;
+
+                    let nodeColor = state.nodeStyles[node.id]?.color ? { border: state.nodeStyles[node.id].color, background: chroma(state.nodeStyles[node.id].color).darken(2).hex() } : { border: '#6366f1', background: '#312e81' };
+                    if(isRoot) nodeColor = { border: '#f43f5e', background: '#9f1239' }; // Red for root
+                    else if(isInterest) nodeColor = { border: '#f97316', background: '#9a3412' }; // Orange for interest
+                    else if(isEmpty) nodeColor = { border: '#111827', background: '#374151' }; // Black/Gray for empty
+                    
+                    const formatNumber = (num) => num.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 4});
+                    const balance = node.in - node.out;
+                    return {
+                        ...node, value: size, label: state.walletTags[node.id] || `${node.id.slice(0, 6)}...`,
+                        color: nodeColor,
+                        title: `<b>Address:</b> ${node.id}<br><b>Tag:</b> ${state.walletTags[node.id] || 'N/A'}<hr class="my-1 border-gray-500"><b>Tx Count:</b> ${node.txCount}<br><b>Total Volume:</b> ${formatNumber(node.volume)}<br><b>Net Flow:</b> <span class="${balance > 0 ? 'text-green-400' : 'text-red-400'}">${formatNumber(balance)}</span><br><b>Live Balance:</b> (Double-click node)`
+                    };
+                });
+                
+                viewNodes.clear(); viewEdges.clear();
+                viewNodes.add(finalNodes); viewEdges.add(visibleEdges);
+                if (!network) { initializeGraph(); } else { network.setData({ nodes: viewNodes, edges: viewEdges }); }
+                log(`View updated: ${viewNodes.length} nodes, ${viewEdges.length} edges.`, "success");
+            }
+            
+            function initializeGraph() {
+                if (network) { network.fit(); return; }
+                const data = { nodes: viewNodes, edges: viewEdges };
+                const options = {
+                    nodes: { shape: 'dot', font: { color: '#e5e7eb', size: 14 } },
+                    edges: {
+                        color: { color: '#4b5563', highlight: '#6ee7b7', hover: '#34d399' },
+                        smooth: { type: 'cubicBezier', forceDirection: 'none', roundness: 0.4 },
+                        width: 1.5,
+                        arrows: { to: { enabled: true, scaleFactor: 0.5 } }
+                    },
+                    physics: { enabled: true, barnesHut: { gravitationalConstant: -30000, springConstant: 0.05, springLength: 250 }, solver: 'barnesHut' },
+                    interaction: { hover: true, tooltipDelay: 200, navigationButtons: true },
+                    layout: { improvedLayout: true }
+                };
+                network = new vis.Network(dom.visualizationContainer, data, options);
+                network.on("stabilizationIterationsDone", () => { network.setOptions({ physics: false }); dom.layoutToggleBtn.textContent = 'Unlock Layout'; log("Layout stabilized and locked.", "info"); });
+                network.on("doubleClick", (params) => {
+                    if (params.nodes.length > 0) {
+                        const nodeId = params.nodes[0];
+                        currentTaggingNodeId = nodeId;
+                        dom.tagModalAddress.textContent = nodeId;
+                        dom.tagInput.value = state.walletTags[nodeId] || '';
+                        dom.colorInput.value = state.nodeStyles[nodeId]?.color || '#6366f1';
+                        dom.modalCurrentBalance.textContent = 'Loading...';
+                        dom.tagModal.style.display = 'flex';
+                        dom.tagInput.focus();
+                        fetchLiveBalance(nodeId);
+                    }
+                });
+            }
+            
+            async function fetchLiveBalance(address) {
+                const config = state.chainConfigs.find(c => c.rpc); // Find any configured chain
+                if (!config) {
+                    dom.modalCurrentBalance.textContent = 'Chain not configured';
+                    return;
+                }
+                try {
+                    const web3 = new Web3(getRpcWithKey(config));
+                    const balanceWei = await web3.eth.getBalance(address);
+                    const balance = web3.utils.fromWei(balanceWei, 'ether');
+                    dom.modalCurrentBalance.textContent = `${parseFloat(balance).toFixed(6)} ${config.symbol}`;
+                } catch (err) {
+                    dom.modalCurrentBalance.textContent = 'Error fetching';
+                    log(`Failed to fetch live balance for ${address} on ${config.name}: ${err.message}`, 'error');
+                }
+            }
+
+            async function findCommonGasFunders() {
+                log("Analyzing for common gas funders...", "highlight");
+                const funders = {};
+                const walletFirstTx = {};
+
+                // Find the first transaction for each wallet to identify its funder
+                for (const tx of state.transactions) {
+                     if (!tx.from || !tx.to) continue;
+                    if (!walletFirstTx[tx.to] || tx.blockNumber < walletFirstTx[tx.to].blockNumber) {
+                        walletFirstTx[tx.to] = tx;
+                    }
+                }
+
+                for (const wallet in walletFirstTx) {
+                    const funder = walletFirstTx[wallet].from;
+                    if (!funders[funder]) funders[funder] = [];
+                    funders[funder].push(wallet);
+                }
+
+                const commonFunders = Object.entries(funders).filter(([_, funded]) => funded.length > 1);
+                
+                if (commonFunders.length === 0) {
+                    log("No common gas funders found in the current dataset.", "warn");
+                    return;
+                }
+
+                log(`Found ${commonFunders.length} potential common funders. Highlighting groups.`, "success");
+                const colorPalette = ['#ec4899', '#8b5cf6', '#10b981', '#3b82f6', '#f59e0b'];
+                let colorIndex = 0;
+
+                commonFunders.forEach(([funder, fundedWallets]) => {
+                    const groupColor = colorPalette[colorIndex % colorPalette.length];
+                    log(`Funder ${funder.slice(0,10)}... funded ${fundedWallets.length} wallets.`, "highlight");
+                    
+                    // Style the funder
+                    state.nodeStyles[funder] = { color: groupColor };
+                    state.walletTags[funder] = (state.walletTags[funder] || "") + " [Funder]";
+
+                    // Style the funded wallets
+                    fundedWallets.forEach(wallet => {
+                        state.nodeStyles[wallet] = { color: groupColor };
+                    });
+
+                    colorIndex++;
+                });
+
+                applyFiltersAndRender();
+            }
+            
+            // --- EVENT LISTENERS ---
+            dom.addChainBtn.addEventListener('click', () => addChain());
+            dom.chainConfigsContainer.addEventListener('click', async (e) => {
+                const card = e.target.closest('.chain-config-card');
+                if (!card) return;
+                if (e.target.classList.contains('remove-chain-btn')) { removeChain(Number(card.dataset.id)); }
+                if (e.target.classList.contains('latest-block-btn')) {
+                    const rpcUrl = card.querySelector('.rpc-url-input').value;
+                    if (!rpcUrl) { log('RPC URL is required.', 'error'); return; }
+                    e.target.disabled = true; e.target.textContent = '...';
+                    try {
+                        const web3 = new Web3(rpcUrl); // Does not need API key for this call
+                        const latestBlock = await web3.eth.getBlockNumber();
+                        card.querySelector('.end-block-input').value = latestBlock;
+                        log(`Latest block for ${rpcUrl} is ${latestBlock}.`, 'success');
+                    } catch (err) { log(`Failed to fetch latest block: ${err.message}`, 'error');
+                    } finally { e.target.disabled = false; e.target.textContent = 'Latest'; }
+                }
+            });
+            dom.chainConfigsContainer.addEventListener('change', (e) => {
+                if (e.target.classList.contains('chain-selector')) {
+                    const card = e.target.closest('.chain-config-card');
+                    const chainName = e.target.value;
+                    const config = CHAIN_CONFIG[chainName];
+                    if (config) card.querySelector('.rpc-url-input').value = config.rpc;
+                }
+            });
+            dom.generateBtn.addEventListener('click', handleGeneration);
+            dom.stopBtn.addEventListener('click', () => { log('Stop signal received.', 'warn'); state.stopFlag = true; });
+            dom.newProjectBtn.addEventListener('click', () => clearState());
+            dom.saveProjectBtn.addEventListener('click', saveProject);
+            dom.deleteProjectBtn.addEventListener('click', deleteProject);
+            dom.loadProjectDropdown.addEventListener('change', (e) => { if(e.target.value && e.target.value !== "Load Project...") loadProject(e.target.value); });
+            dom.applyFiltersBtn.addEventListener('click', applyFiltersAndRender);
+            dom.findGasFundersBtn.addEventListener('click', findCommonGasFunders);
+            dom.addInterestAddressBtn.addEventListener('click', () => {
+                const label = dom.addInterestAddressLabel.value.trim();
+                const address = dom.addInterestAddressInput.value.trim();
+                if (address) { createInterestAddressUI(address, label); dom.addInterestAddressLabel.value = ''; dom.addInterestAddressInput.value = ''; }
+            });
+            dom.interestAddressesContainer.addEventListener('click', (e) => {
+                if(e.target.classList.contains('remove-interest-address-btn')) {
+                    const div = e.target.parentElement;
+                    const addressToRemove = div.dataset.address;
+                    state.addressesOfInterest = state.addressesOfInterest.filter(a => a.address !== addressToRemove);
+                    div.remove();
+                }
+            });
+            dom.layoutToggleBtn.addEventListener('click', () => { if (!network) return; const isLocked = dom.layoutToggleBtn.textContent.includes('Unlock'); network.setOptions({ physics: isLocked }); dom.layoutToggleBtn.textContent = isLocked ? 'Lock Layout' : 'Unlock Layout'; });
+            dom.exportPngBtn.addEventListener('click', () => {
+                if (!network) { log('Graph not generated yet.', 'warn'); return; }
+                const multiplier = parseFloat(document.getElementById('export-multiplier').value) || 2;
+                const canvas = dom.visualizationContainer.querySelector('canvas');
+                if (!canvas) { log('Canvas element not found for export.', 'error'); return; }
+                const newWidth = canvas.clientWidth * multiplier;
+                const newHeight = canvas.clientHeight * multiplier;
+                network.once('afterDrawing', (ctxAfter) => {
+                    const dataURL = ctxAfter.canvas.toDataURL('image/png');
+                    const a = document.createElement('a');
+                    a.href = dataURL;
+                    a.download = `${state.projectName || 'graph'}-export-${multiplier}x.png`;
+                    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                    log(`Exported graph as PNG at ${multiplier}x resolution.`, 'success');
+                    network.setSize('100%', '100%'); network.redraw(); network.fit();
+                });
+                network.setSize(`${newWidth}px`, `${newHeight}px`);
+            });
+            dom.tagSaveBtn.addEventListener('click', () => {
+                if (currentTaggingNodeId) {
+                    const newTag = dom.tagInput.value.trim();
+                    const newColor = dom.colorInput.value;
+                    state.walletTags[currentTaggingNodeId] = newTag;
+                    state.nodeStyles[currentTaggingNodeId] = { color: newColor };
+                    applyFiltersAndRender();
+                }
+                dom.tagModal.style.display = 'none';
+            });
+            dom.tagCancelBtn.addEventListener('click', () => { dom.tagModal.style.display = 'none'; });
+
+            // --- INITIALIZATION ---
+            function init() {
+                log('Application initialized.');
+                const chromaScript = document.createElement('script');
+                chromaScript.src = "https://cdnjs.cloudflare.com/ajax/libs/chroma-js/2.4.2/chroma.min.js";
+                chromaScript.onload = () => { updateProjectList(); addChain({ name: 'Sei' }); };
+                document.head.appendChild(chromaScript);
+            }
+            init();
+        });
+    </script>
+</body>
+</html>
